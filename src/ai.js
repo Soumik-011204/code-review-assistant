@@ -1,16 +1,43 @@
 require('dotenv').config();
 const OpenAI = require('openai');
 
-function getOpenAIClient() {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey || apiKey === 'paste_your_openai_key_here') {
-    throw new Error('OPENAI_API_KEY is missing or not configured in .env');
+function getAIConfig() {
+  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'paste_your_gemini_key_here') {
+    return {
+      client: new OpenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      }),
+      model: 'gemini-1.5-flash',
+      provider: 'Google Gemini',
+    };
   }
-  return new OpenAI({ apiKey });
+
+  if (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY !== 'paste_your_groq_key_here') {
+    return {
+      client: new OpenAI({
+        apiKey: process.env.GROQ_API_KEY,
+        baseURL: 'https://api.groq.com/openai/v1',
+      }),
+      model: 'llama-3.3-70b-versatile',
+      provider: 'Groq (Llama 3.3)',
+    };
+  }
+
+  if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY !== 'paste_your_openai_key_here') {
+    return {
+      client: new OpenAI({ apiKey: process.env.OPENAI_API_KEY }),
+      model: 'gpt-4o-mini',
+      provider: 'OpenAI',
+    };
+  }
+
+  throw new Error('No AI API key found. Please set GEMINI_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY in your .env file.');
 }
 
 async function reviewCode(diff, knownPatterns = []) {
-  const client = getOpenAIClient();
+  const { client, model, provider } = getAIConfig();
+  console.log(`[CRA] Requesting AI code review using ${provider} (${model})...`);
 
   const patternsText = knownPatterns && knownPatterns.length > 0
     ? knownPatterns.map(p => `- ${p.pattern} (${p.category}) [seen ${p.frequency || 1}x]`).join('\n')
@@ -26,7 +53,7 @@ DIFF:
 ${diff}`;
 
   const response = await client.chat.completions.create({
-    model: 'gpt-4o-mini',
+    model,
     messages: [{ role: 'user', content: prompt }],
     temperature: 0.4,
   });
@@ -34,4 +61,4 @@ ${diff}`;
   return response.choices[0].message.content;
 }
 
-module.exports = { reviewCode, getOpenAIClient };
+module.exports = { reviewCode, getAIConfig };
