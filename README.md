@@ -174,4 +174,4 @@ npm run test:webhook
 - **What are the next extensions (Future Scope)?**
   > 1. Vector embedding-based semantic search over past PR discussions (using pgvector / Pinecone).
   > 2. Automated Architecture Compliance Checker.
-  > 3. GitHub App integration for multi-organization installation.
+- [Comprehensive Project Report (Progress Seminar)](./PROJECT_REPORT.md)
