@@ -19,6 +19,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // Mount routes
 app.use('/webhook/github', webhookRoutes);
+app.use('/webhook', webhookRoutes);
 app.use('/api', apiRoutes);
 
 // Health check endpoint
