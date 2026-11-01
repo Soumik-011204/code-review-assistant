@@ -1,0 +1,33 @@
+{
+  "name": "code-review-assistant",
+  "version": "1.0.0",
+  "description": "AI-powered GitHub bot that reviews PRs and remembers team coding conventions over time.",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "test:patterns": "node test/test-patterns.js",
+    "test:webhook": "node test/test-webhook.js"
+  },
+  "keywords": [
+    "github-bot",
+    "code-review",
+    "ai",
+    "openai",
+    "mongodb",
+    "developer-tools"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@octokit/rest": "^20.1.1",
+    "body-parser": "^1.20.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "mongoose": "^8.6.2",
+    "openai": "^4.61.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  }
+}
