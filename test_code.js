@@ -1,0 +1,6 @@
+﻿var user_name = 'Soumik';
+let user_data = fetchUser();
+function calculate_discount(price) {
+    var discount_rate = 0.15;
+    return price * discount_rate;
+}
