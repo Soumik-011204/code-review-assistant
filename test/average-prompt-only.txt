@@ -1,0 +1,14 @@
+﻿The provided diff shows a change in the `average.py` file. The change involves removing the conditional check for an empty list and directly returning the result of the sum divided by the length of the list. This change affects the behavior of the `average` function, which now handles empty lists by returning 0 instead of raising an error.
+
+**Impact**: The function now returns 0 for an empty list, which might not be the desired behavior for all use cases. This could lead to incorrect results in applications that rely on the function's output.
+
+**Practical Correction**: To maintain the original behavior of raising an error for an empty list, the conditional check should be restored. Here's the corrected code:
+
+```python
+def average(values):
+    if not values:
+        raise ValueError("List is empty")
+    return sum(values) / len(values)
+```
+
+This change ensures that the function behaves as expected, raising an error when an empty list is passed, which is a more robust approach.

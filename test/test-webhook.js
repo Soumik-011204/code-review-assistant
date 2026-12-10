@@ -50,12 +50,14 @@ const req = http.request(options, (res) => {
     if (res.statusCode === 200) {
       console.log(' Webhook endpoint accepted mock PR event successfully!');
     } else {
+      process.exitCode = 1;
       console.error(' Webhook failed with status', res.statusCode);
     }
   });
 });
 
 req.on('error', (err) => {
+  process.exitCode = 1;
   console.error('[X] Connection error:', err.message);
   console.log('👉 Make sure the CRA server is running with "npm run dev" in another terminal before running this test.');
 });

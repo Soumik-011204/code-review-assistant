@@ -42,9 +42,28 @@ async function saveExtractedPatterns(repoName, reviewText) {
   }
 }
 
-async function getPatterns(repoName) {
+async function getPatterns(repoName, diff = '') {
   try {
-    return await Pattern.find({ repoName }).sort({ frequency: -1 }).limit(10);
+    const candidates = await Pattern.find({ repoName, status: 'approved' }).sort({ frequency: -1 }).limit(40).lean();
+    if (!diff || !process.env.CRA_EMBED_MODEL || candidates.length < 2) return candidates.slice(0, 10);
+    try {
+      const response = await fetch('http://127.0.0.1:11434/api/embed', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: process.env.CRA_EMBED_MODEL, input: [diff.slice(0, 4000), ...candidates.map(p => p.pattern)] })
+      });
+      if (!response.ok) throw new Error('Embedding request failed');
+      const { embeddings } = await response.json();
+      if (!Array.isArray(embeddings) || embeddings.length !== candidates.length + 1) throw new Error('Incomplete embeddings');
+      const [query, ...vectors] = embeddings;
+      if (!Array.isArray(query) || !query.length || !embeddings.every(v => Array.isArray(v) && v.length === query.length && v.every(Number.isFinite))) throw new Error('Invalid embedding dimensions');
+      return candidates.map((rule, i) => ({
+        rule, score: vectors[i].reduce((sum, val, j) => sum + val * query[j], 0)
+      })).sort((a,b) => b.score - a.score).slice(0, 10).map(item => item.rule);
+    } catch {
+      console.warn('Semantic retrieval unavailable. Using approved rules ranked by frequency.');
+      return candidates.slice(0, 10);
+    }
   } catch (err) {
     console.error('[X] Error fetching patterns:', err.message);
     return [];
@@ -52,3 +71,5 @@ async function getPatterns(repoName) {
 }
 
 module.exports = { extractPatterns, saveExtractedPatterns, getPatterns };
+
+

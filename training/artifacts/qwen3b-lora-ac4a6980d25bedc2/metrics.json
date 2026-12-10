@@ -1,0 +1,18 @@
+{
+  "base_loss": 1.5317211151123047,
+  "base_model_preparation_time": 0.0053,
+  "base_runtime": 6.0621,
+  "base_samples_per_second": 0.495,
+  "base_steps_per_second": 0.495,
+  "eval_loss": 1.144663691520691,
+  "eval_model_preparation_time": 0.0053,
+  "eval_runtime": 1.5473,
+  "eval_samples_per_second": 1.939,
+  "eval_steps_per_second": 1.939,
+  "epoch": 3.0,
+  "tuned_loss": 1.2005529403686523,
+  "tuned_model_preparation_time": 0.0053,
+  "tuned_runtime": 1.5404,
+  "tuned_samples_per_second": 1.948,
+  "tuned_steps_per_second": 1.948
+}

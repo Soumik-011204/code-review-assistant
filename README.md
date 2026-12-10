@@ -1,177 +1,141 @@
-# 🤖 Code Review Assistant (CRA) with Team Memory
+# CRA 2.0 — Code Review Assistant with Team Memory
 
-> **Automated AI-powered Pull Request reviewer that remembers past team conventions and gets smarter over time.**
-
----
-
-## 📌 Problem & Solution
-
-- **Problem:** Manual code reviews are slow, inconsistent, and often repeat the exact same feedback. Standard AI review bots are stateless—they review every PR in isolation with zero memory of the team's agreed conventions or architectural decisions.
-- **Solution:** **CRA** listens to GitHub Pull Requests, fetches the code diff, queries a persistent **Team Memory database (MongoDB)** for repository conventions, feeds this context to OpenAI (`gpt-4o-mini`), posts an actionable review comment directly on GitHub, and extracts new patterns to learn continuously.
+> **Local open-weight AI Pull Request reviewer (`qwen2.5-coder:3b` via Ollama) with staged verification, human-governed team memory (MongoDB + optional embeddings), multilingual/tone formatting, and a private admin dashboard.**
 
 ---
 
-## 🏗️ Architecture & Workflow
+## Architecture & Workflow
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Dev as Developer
     participant GH as GitHub (PR)
-    participant Srv as CRA Server (Express)
-    participant DB as MongoDB Atlas (Team Memory)
-    participant AI as OpenAI (gpt-4o-mini)
+    participant Srv as CRA 2.0 Server (Express)
+    participant DB as MongoDB Atlas (Memory & Settings)
+    participant LLM as Ollama (qwen2.5-coder:3b)
 
     Dev->>GH: Open or Update Pull Request
-    GH->>Srv: Webhook Event (POST /webhook/github)
-    Note over Srv: HMAC-SHA256 Signature Verification
-    Srv-->>GH: 200 OK (Fast Ack)
+    GH->>Srv: Webhook POST /webhook/github (HMAC-SHA256 + x-github-delivery)
+    Srv-->>GH: 200 OK (Fast Ack + Replay & PR Concurrency Guard)
     Srv->>GH: Fetch PR Diff (Octokit)
-    GH-->>Srv: Return Plain-Text Diff
-    Srv->>DB: Query Known Patterns (getPatterns)
-    DB-->>Srv: Return Team Memory List
-    Srv->>AI: Send Diff + Team Memory Prompt
-    AI-->>Srv: Return 5-point Bulleted Review
-    Srv->>GH: Post Review Comment (postComment)
-    Srv->>DB: Save Review Document
-    Srv->>DB: Extract & Update Learned Patterns
-    Dev->>Srv: View Dashboard (/dashboard.html)
-    Srv->>DB: Fetch Patterns & Reviews (/api/*)
-    DB-->>Srv: Real-time Memory Data
-    Srv-->>Dev: Display Dark-Theme Metrics & History
+    Srv->>DB: Load Approved Conventions & Repo Language/Tone Settings
+    Srv->>LLM: Stage 1 Candidate Analysis (BEFORE vs AFTER + Concrete Input)
+    LLM-->>Srv: Candidate JSON Findings
+    Srv->>LLM: Stage 2 Independent Verification (Behavior Equivalence & Fix Check)
+    LLM-->>Srv: Verified JSON Findings
+    Note over Srv: Evidence, File Path, Severity, Equivalence & Deduplication Gate
+    Srv->>GH: Post Formatted Review (or Clean / Incomplete Verdict)
+    Srv->>DB: Save Review & Suggested Patterns (Requires Admin Approval)
+    Dev->>Srv: Unlock Dashboard (/dashboard.html via CRA_ADMIN_TOKEN)
 ```
 
 ---
 
-## 🚀 Tech Stack
+## Key Features (CRA 2.0)
 
-| Component | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Runtime & Server** | Node.js (v20+ LTS), Express.js | Fast HTTP server & webhook handler |
-| **Database** | MongoDB Atlas / Mongoose | Document store for reviews & learned patterns |
-| **GitHub Integration** | `@octokit/rest` + Personal Access Token | Fetch PR diffs and post review comments |
-| **AI Review Model** | OpenAI API (`gpt-4o-mini`) | Context-aware code diff analysis |
-| **Security** | Crypto (HMAC-SHA256), `dotenv` | Webhook signature verification & secret isolation |
-| **Dashboard** | HTML5, CSS3, JavaScript (Vanilla) | Clean dark-mode metrics and memory viewer |
+- **Local Open-Weight Inference**: Runs `qwen2.5-coder:3b` locally via Ollama (`http://127.0.0.1:11434/api/chat`) with `CRA_MODEL` override, `num_predict` token caps, 180s timeouts, and transient `5xx` retry.
+- **Two-Stage Hybrid Verification**:
+  - **Stage 1**: Generates candidate regressions/convention violations with concrete `input`, `before_output`, and `after_output`.
+  - **Stage 2 + Evidence Gate**: Independently checks behavioral equivalence (`equivalent_behavior`), validates quoted diff lines against parsed hunk lines (`unknown_file_path`, `unmatched_evidence`), checks required fields/severity (`missing_fields`, `invalid_severity`, `malformed_output`), deduplicates, and keeps clean verdicts distinct from failed verifications (`Review incomplete`).
+- **Human-Governed Team Memory**: Patterns start as `suggested` and must be `approved` in the dashboard before `getPatterns()` injects them into future reviews (with optional semantic ranking via `CRA_EMBED_MODEL`).
+- **Multilingual & Reviewer Tones**: Supports `English`, `Hindi`, `Bengali`, `Assamese` and `Professional`, `Friendly`, `Strict`, `Typical Boss` per repository via `Settings`, keeping verified technical findings intact while localizing labels and tone framing deterministically.
+- **Security & Hardening**: Timing-safe HMAC-SHA256 webhook verification (`rawBody`), `1mb` JSON limit, `x-github-delivery` replay protection, per-PR in-flight concurrency lock, and `CRA_ADMIN_TOKEN`-authenticated read and admin APIs.
+- **QLoRA Fine-Tuning & Diagnostics**: Includes `training/CRA-QLoRA.ipynb`, dataset schema/leakage validator (`training/validate-dataset.js`), per-finding batch diagnostics (`test/review-batch.js`), and an 8-case held-out ablation runner (`test/evaluate-benchmark.js`).
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 .
 ├── public/
-│   └── dashboard.html       # Visual dashboard for learned patterns & reviews
+│   └── dashboard.html         # Authenticated CRA 2.0 dashboard (metrics, governance, settings)
 ├── src/
-│   ├── server.js            # Express server entrypoint & static hosting
-│   ├── db.js                # MongoDB connection handler
+│   ├── server.js              # Express entrypoint (1MB JSON limit, rawBody, static UI)
+│   ├── db.js                  # MongoDB connection handler
+│   ├── github.js              # Octokit PR diff fetcher & comment poster
+│   ├── ai.js                  # Ollama client, two-stage review, evidence gate, localization
+│   ├── patterns.js            # Pattern extraction & approved/semantic retrieval
 │   ├── models/
-│   │   ├── Review.js        # Mongoose schema for PR reviews
-│   │   └── Pattern.js       # Mongoose schema for team patterns/conventions
-│   ├── github.js            # Octokit API helpers (getPRDiff, postComment)
-│   ├── ai.js                # OpenAI API code review prompt & completion
-│   ├── patterns.js          # Pattern extraction & memory persistence engine
+│   │   ├── Review.js          # PR review history schema
+│   │   ├── Pattern.js         # Team convention schema (suggested/approved/rejected/deprecated)
+│   │   └── Settings.js        # Per-repo language and tone preferences
 │   └── routes/
-│       ├── webhook.js       # GitHub webhook handler (Signature check + review flow)
-│       └── api.js           # REST endpoints (/api/patterns, /api/reviews, /api/stats)
+│       ├── webhook.js         # Signed PR webhook + replay/concurrency protection
+│       └── api.js             # CRA_ADMIN_TOKEN-protected read & admin endpoints
 ├── test/
-│   ├── test-patterns.js     # Unit tests for pattern extraction
-│   └── test-webhook.js      # Webhook simulator script
-├── .env.example             # Template for required environment secrets
-├── .gitignore               # Ignores node_modules, .env, and logs
-└── package.json             # Project dependencies and npm scripts
+│   ├── baseline-offline.js    # Pattern tests + in-process signed webhook test
+│   ├── test-diagnostics.js    # Offline tests for all diagnostic rejection & clean/incomplete paths
+│   ├── test-security-api.js   # Offline tests for API auth, replay guard, and PR locking
+│   ├── review-batch.js        # 4-fixture Direct vs Staged runner with per-finding diagnostics
+│   ├── evaluate-benchmark.js  # 8-case held-out Direct vs Staged ablation runner
+│   ├── review-diff.js         # Single diff CLI reviewer
+│   └── test-webhook.js        # Local signed webhook simulator
+├── training/
+│   ├── CRA-QLoRA.ipynb        # Google Colab QLoRA SFT + GGUF export notebook
+│   ├── validate-dataset.js    # JSONL schema, license, repo-split & eval-leakage validator
+│   └── sample_reviews.jsonl   # 3-repo synthetic starter JSONL for pipeline validation
+├── BASELINE.md
+├── COMPARISON.md
+├── DEVELOPMENT_PLAN.md
+├── EVALUATION.md
+└── PROGRESS.md
 ```
 
 ---
 
-## ⚙️ Quickstart & Setup
+## Quickstart & Setup
 
-### 1. Install Dependencies
-```bash
-npm install
-```
-
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env`:
-```bash
-cp .env.example .env
-```
-Fill in your credentials:
-```env
-PORT=3000
-MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/cra?retryWrites=true&w=majority
-GITHUB_TOKEN=ghp_your_classic_personal_access_token
-GITHUB_WEBHOOK_SECRET=your_random_webhook_secret
-OPENAI_API_KEY=sk-your_openai_api_key
-```
-
-### 3. Start Development Server
-```bash
-npm run dev
-```
-
-- Server Running: `http://localhost:3000`
-- Web Dashboard: `http://localhost:3000/dashboard.html`
-- API Patterns: `http://localhost:3000/api/patterns`
-
----
-
-## 🧪 Testing
-
-### Run Unit Tests
-```bash
-npm run test:patterns
-```
-
-### Test Webhook Locally (Simulated)
-In a separate terminal while the server is running:
-```bash
-npm run test:webhook
-```
-
-### Live Test with GitHub & ngrok
-1. Start ngrok tunnel:
+1. **Install dependencies**:
    ```bash
-   ngrok http 3000
+   npm ci
    ```
-2. Copy the forwarding HTTPS URL (e.g. `https://xxxx.ngrok-free.app`).
-3. In your GitHub repository:
-   - Go to **Settings** > **Webhooks** > **Add webhook**
-   - **Payload URL**: `https://xxxx.ngrok-free.app/webhook/github`
-   - **Content type**: `application/json`
-   - **Secret**: *(Same string as in your `.env` `GITHUB_WEBHOOK_SECRET`)*
-   - **Events**: Select *"Let me select individual events"* > Check **Pull requests**.
-4. Open a Pull Request on your test repo.
-5. Within 10–20 seconds, CRA will post a review comment on the PR and update the web dashboard!
+2. **Start Ollama & pull model**:
+   ```bash
+   ollama pull qwen2.5-coder:3b
+   ollama serve
+   ```
+3. **Configure `.env`**:
+   ```env
+   PORT=3000
+   MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/cra?retryWrites=true&w=majority
+   GITHUB_TOKEN=ghp_your_classic_token
+   GITHUB_WEBHOOK_SECRET=your_webhook_secret
+   CRA_ADMIN_TOKEN=your_private_dashboard_admin_token
+   CRA_MODEL=qwen2.5-coder:3b
+   ```
+4. **Start the server**:
+   ```bash
+   npm start
+   ```
+   Open `http://localhost:3000/dashboard.html` and unlock with `CRA_ADMIN_TOKEN`.
 
 ---
 
-## 🌐 Deployment (Render.com)
+## Testing & Evaluation Commands
 
-1. Push your repository to GitHub (`git init`, `git add .`, `git commit -m "Initial commit"`, `git push`).
-2. Log in to [Render.com](https://render.com) and click **New +** > **Web Service**.
-3. Select your repository.
-4. Settings:
-   - **Build Command**: `npm install`
-   - **Start Command**: `npm start`
-5. Add Environment Variables in the Render dashboard:
-   - `MONGODB_URI`
-   - `GITHUB_TOKEN`
-   - `GITHUB_WEBHOOK_SECRET`
-   - `OPENAI_API_KEY`
-6. Update your GitHub Webhook Payload URL to `https://your-service.onrender.com/webhook/github`.
+```bash
+# Offline unit, webhook, diagnostic, and security tests (no MongoDB/Ollama needed)
+node test/baseline-offline.js
+node test/test-diagnostics.js
+node test/test-security-api.js
+
+# Live 4-fixture staged comparison (requires Ollama running)
+node test/review-batch.js --direct
+node test/review-batch.js
+
+# Live 8-case held-out Direct vs Staged ablation (requires Ollama running)
+node test/evaluate-benchmark.js
+
+# Validate QLoRA JSONL dataset schema & check eval fixture leakage
+node training/validate-dataset.js training/sample_reviews.jsonl
+```
 
 ---
 
-## 🎓 Viva / Defense Preparation
+## Viva / Defense Summary
 
-- **What problem does CRA solve?**
-  > Standard code review bots are stateless and provide repetitive, generic suggestions without context. CRA maintains a persistent memory of team conventions and past PR feedback to give consistent, repo-tailored reviews.
-- **How does the memory mechanism work?**
-  > When a review is generated, CRA analyzes the review text for recurring coding conventions (e.g., naming styles, async/await standards, error handling patterns) and increments their frequency in MongoDB. When a new PR is opened, past conventions are retrieved and dynamically injected into the AI system prompt.
-- **How is security handled?**
-  > All webhook payloads are cryptographically verified using HMAC-SHA256 signatures (`x-hub-signature-256`) against a shared secret before processing. API keys and tokens are stored in `.env` and never committed.
-- **What are the next extensions (Future Scope)?**
-  > 1. Vector embedding-based semantic search over past PR discussions (using pgvector / Pinecone).
-  > 2. Automated Architecture Compliance Checker.
-- [Comprehensive Project Report (Progress Seminar)](./PROJECT_REPORT.md)
+- **Problem solved**: Stateless AI reviewers repeat generic advice and forget team rules; naive single-pass small models also emit false positives or hallucinated explanations. CRA 2.0 pairs a local open-weight model with human-approved MongoDB team memory and an evidence-based verification gate.
+- **How verification works**: Stage 1 proposes candidate findings with concrete input/before/after traces; Stage 2 checks behavioral equivalence; and deterministic JS validation checks file paths, hunk evidence lines, required fields, severity, and duplicates—distinguishing clean reviews (`No supported issues found.`) from failed verifications (`Review incomplete...`).
+- **Observed limitations (honest evaluation)**: On 4 development fixtures, the fixed staged pipeline improved from 0/4 verdicts to 4/4 accurate verdicts (0 false alarms, 0 abstentions). On unseen complex diffs and zero-shot Indic translation, `qwen2.5-coder:3b` still exhibits runtime-tracing errors on loops/conditionals and translation instability, motivating deterministic localization framing and QLoRA fine-tuning (`training/CRA-QLoRA.ipynb`).

@@ -1,0 +1,22 @@
+FROM ./qwen3b-cra-q4_k_m.gguf
+
+PARAMETER temperature 0
+PARAMETER num_predict 1024
+
+TEMPLATE """{{- if .Messages }}
+{{- range .Messages }}
+<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}
+<|im_start|>assistant
+{{ else }}
+{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}
+{{- if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}
+<|im_start|>assistant
+{{ end }}"""
+
+SYSTEM """You are a precise code review assistant. Return valid JSON matching the requested schema."""

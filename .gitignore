@@ -3,18 +3,14 @@ node_modules/
 
 # Environment Variables & Secrets
 .env
-.env.local
-.env.production
+.env.*
 
-# Logs
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-logs/
+# Batch Output Folders & Logs
+cra-batch-*/
+cra-eval-*/
 *.log
 
-# OS / Editor files
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
+# Model Binary Weights
+*.safetensors
+*.gguf
+training/artifacts/*/adapter/tokenizer.json

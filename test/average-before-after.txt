@@ -1,0 +1,11 @@
+﻿Finding: The proposed revision does not change the behavior of the `average` function when the input list `values` is empty.
+
+Location: The function `average` is defined in the file `average.py`.
+
+Concrete input or condition: An empty list `[]`.
+
+BEFORE behavior: The function returns `0` when the input list is empty.
+
+AFTER behavior: The function still returns `0` when the input list is empty.
+
+Correction: No correction is needed as the proposed revision maintains the existing behavior.
