@@ -259,6 +259,60 @@
       color: var(--text-muted);
       font-size: 0.92rem;
     }
+
+    textarea {
+      width: 100%;
+      min-height: 145px;
+      background: var(--input-bg);
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+      padding: 0.8rem;
+      border-radius: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      resize: vertical;
+      margin-top: 0.75rem;
+    }
+
+    .xray-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+
+    .xray-box {
+      background: var(--input-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 0.9rem;
+    }
+
+    .xray-title {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 0.6rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .decision-item {
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 0.65rem 0.75rem;
+      margin-bottom: 0.55rem;
+      font-size: 0.8rem;
+      background: var(--card-bg);
+    }
+
+    .verdict-issues { color: var(--accent-yellow); }
+    .verdict-clean { color: var(--accent-emerald); }
+    .verdict-incomplete { color: var(--accent-red); }
   </style>
 </head>
 <body>
@@ -340,6 +394,57 @@
       </div>
       <div id="settings-status" class="status-banner"></div>
       <div id="settings-list" class="status-banner" style="margin-top: 0.75rem;"></div>
+    </div>
+
+    <!-- Live Diff Playground & Verification X-Ray -->
+    <div class="panel">
+      <div class="section-header" style="margin: 0 0 0.75rem 0;">
+        <h2>Live Diff Playground &amp; Verification X-Ray</h2>
+        <div class="form-row">
+          <button class="btn btn-sm" onclick="loadSampleDiff('eligible')">Sample: Boundary Bug</button>
+          <button class="btn btn-sm" onclick="loadSampleDiff('discount')">Sample: Discount Bug</button>
+          <button class="btn btn-sm" onclick="loadSampleDiff('double')">Sample: Clean Refactor</button>
+          <button class="btn btn-sm" onclick="loadSampleDiff('convention')">Sample: Convention Rule</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <input type="text" id="preview-repo" placeholder="Optional repo (owner/repo)" style="min-width: 210px;" />
+        <input type="text" id="preview-custom-rule" placeholder="Optional rule (e.g. use const/let instead of var)" style="min-width: 260px;" />
+        <select id="preview-language">
+          <option value="English">English</option>
+          <option value="Assamese">Assamese</option>
+          <option value="Hindi">Hindi</option>
+          <option value="Bengali">Bengali</option>
+        </select>
+        <select id="preview-tone">
+          <option value="Professional">Professional</option>
+          <option value="Friendly">Friendly</option>
+          <option value="Strict">Strict</option>
+          <option value="Typical Boss">Typical Boss</option>
+        </select>
+        <button class="btn" id="preview-run-btn" onclick="runLivePreview()">Run Live Review</button>
+      </div>
+      <textarea id="preview-diff" placeholder="Paste any unified git diff here (--- a/file ... +++ b/file ... @@ ... @@)"></textarea>
+      <div id="preview-status" class="status-banner">Ready — runs local Qwen2.5-Coder 3B two-stage verification without posting to GitHub.</div>
+
+      <div id="preview-results" style="display: none;">
+        <div class="xray-grid">
+          <div class="xray-box">
+            <div class="xray-title">
+              <span>Rendered Review Output</span>
+              <span id="preview-verdict-meta"></span>
+            </div>
+            <pre id="preview-review-text" class="review-body" style="max-height: 320px;"></pre>
+          </div>
+          <div class="xray-box">
+            <div class="xray-title">
+              <span>Verification X-Ray (Stage 1 → Stage 2 → Gate)</span>
+              <span id="preview-patterns-meta"></span>
+            </div>
+            <div id="preview-xray-decisions"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Learned Patterns Section -->
@@ -585,6 +690,147 @@
       loadReviews();
     }
 
+    const SAMPLE_DIFFS = {
+      eligible: {
+        rule: '',
+        diff: [
+          '--- a/eligible.py',
+          '+++ b/eligible.py',
+          '@@ -1,2 +1,2 @@',
+          ' def eligible(age):',
+          '-    return age >= 18',
+          '+    return age > 18'
+        ].join('\n')
+      },
+      discount: {
+        rule: '',
+        diff: [
+          '--- a/discount.py',
+          '+++ b/discount.py',
+          '@@ -1,2 +1,2 @@',
+          ' def discount(price):',
+          '-    return price * 0.9',
+          '+    return price * 0.1'
+        ].join('\n')
+      },
+      double: {
+        rule: '',
+        diff: [
+          '--- a/double.py',
+          '+++ b/double.py',
+          '@@ -1,2 +1,2 @@',
+          ' def double(value: int):',
+          '-    return value * 2',
+          '+    return 2 * value'
+        ].join('\n')
+      },
+      convention: {
+        rule: 'use const/let instead of var',
+        diff: [
+          '--- a/user.js',
+          '+++ b/user.js',
+          '@@ -1,4 +1,4 @@',
+          ' function getUser(id) {',
+          '-  const userName = fetchUser(id);',
+          '-  return userName;',
+          '+  var userName = fetchUser(id);',
+          '+  return userName;',
+          ' }'
+        ].join('\n')
+      }
+    };
+
+    function loadSampleDiff(key) {
+      const sample = SAMPLE_DIFFS[key];
+      if (!sample) return;
+      document.getElementById('preview-diff').value = sample.diff;
+      document.getElementById('preview-custom-rule').value = sample.rule;
+    }
+
+    async function runLivePreview() {
+      const diff = document.getElementById('preview-diff').value;
+      const repoName = document.getElementById('preview-repo').value.trim();
+      const customPattern = document.getElementById('preview-custom-rule').value.trim();
+      const language = document.getElementById('preview-language').value;
+      const tone = document.getElementById('preview-tone').value;
+      const statusEl = document.getElementById('preview-status');
+      const btn = document.getElementById('preview-run-btn');
+      const resultsBox = document.getElementById('preview-results');
+
+      if (!diff.trim()) {
+        statusEl.textContent = 'Paste a diff or click a sample preset first.';
+        statusEl.className = 'status-banner error';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Running...';
+      statusEl.textContent = 'Running Stage 1 candidate analysis, Stage 2 verification, and evidence gate on local Ollama...';
+      statusEl.className = 'status-banner';
+
+      try {
+        const res = await apiFetch('/api/admin/review-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ diff, repoName, language, tone, customPattern, useApprovedPatterns: true })
+        });
+        const data = await res.json();
+        const diag = data.diagnostics || {};
+        const verdict = diag.verdictType || 'unknown';
+        const verdictClass = verdict === 'clean' ? 'verdict-clean' : verdict === 'incomplete' ? 'verdict-incomplete' : 'verdict-issues';
+
+        document.getElementById('preview-verdict-meta').innerHTML =
+          `<span class="${verdictClass}">${escapeHtml(verdict.toUpperCase())}</span> · ${(data.elapsedMs / 1000).toFixed(2)}s · ${escapeHtml(diag.model || '')}`;
+        document.getElementById('preview-review-text').textContent = data.review || '';
+        document.getElementById('preview-patterns-meta').textContent =
+          `${(data.loadedPatterns || []).length} rule(s) active`;
+
+        const candidates = diag.candidateFindings || [];
+        const verified = diag.verifierFindings || [];
+        const decisions = diag.findingDecisions || [];
+
+        const htmlParts = [];
+        htmlParts.push(`<div class="decision-item"><strong>Stage 1 Candidates:</strong> ${candidates.length} · <strong>Stage 2 Verifier:</strong> ${verified.length}</div>`);
+
+        if (decisions.length === 0) {
+          htmlParts.push('<div class="decision-item" style="color: var(--accent-emerald);">Stage 2 returned 0 findings — verified clean change.</div>');
+        } else {
+          for (const d of decisions) {
+            const color = d.status === 'accepted'
+              ? 'var(--accent-emerald)'
+              : d.reason === 'equivalent_behavior'
+                ? 'var(--accent-blue)'
+                : 'var(--accent-red)';
+            const f = d.finding || {};
+            const ioTrace = (f.input || f.before_output || f.after_output)
+              ? `<div style="margin-top:0.35rem;color:var(--text-muted);">Trace: input=<code>${escapeHtml(String(f.input ?? ''))}</code> | BEFORE=<code>${escapeHtml(String(f.before_output ?? ''))}</code> | AFTER=<code>${escapeHtml(String(f.after_output ?? ''))}</code></div>`
+              : '';
+            const detail = (d.reasons && d.reasons[0]?.detail) ? `<div style="margin-top:0.25rem;color:var(--text-muted);">${escapeHtml(d.reasons[0].detail)}</div>` : '';
+            htmlParts.push(`
+              <div class="decision-item">
+                <div><strong style="color:${color};">${escapeHtml(String(d.status || '').toUpperCase())} (${escapeHtml(d.reason || '')})</strong> — <code>${escapeHtml(f.file || 'unknown')}</code></div>
+                <div style="margin-top:0.3rem;">${escapeHtml(f.issue || '')}</div>
+                ${ioTrace}
+                ${detail}
+              </div>
+            `);
+          }
+        }
+
+        document.getElementById('preview-xray-decisions').innerHTML = htmlParts.join('');
+        resultsBox.style.display = 'block';
+        statusEl.textContent = 'Preview completed in ' + (data.elapsedMs / 1000).toFixed(2) + 's (' + language + ' / ' + tone + ').';
+        statusEl.className = 'status-banner ok';
+      } catch (err) {
+        statusEl.textContent = 'Preview failed: ' + err.message;
+        statusEl.className = 'status-banner error';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Run Live Review';
+      }
+    }
+
+    loadSampleDiff('eligible');
     if (getToken()) refreshDashboard();
   </script>
 </body>

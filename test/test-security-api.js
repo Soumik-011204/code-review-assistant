@@ -162,8 +162,28 @@ async function run() {
     }
     if (name === '../patterns') {
       return {
-        async getPatterns() { return []; },
+        async getPatterns() { return [{ pattern: 'camelCase naming', category: 'naming' }]; },
         async saveExtractedPatterns() {}
+      };
+    }
+    if (name === '../ai') {
+      return {
+        async reviewCode() { return 'ok'; },
+        async reviewCodeDetailed(diff, patterns, opts) {
+          return {
+            review: `Preview(${opts.language}/${opts.tone}): ${patterns.length} rule(s)`,
+            diagnostics: {
+              model: 'qwen2.5-coder:3b',
+              language: opts.language,
+              tone: opts.tone,
+              verdictType: 'clean',
+              candidateStage: { parsed: { findings: [] } },
+              verifierStage: { parsed: { findings: [] } },
+              findingDecisions: [],
+              parsedDiffFiles: { 'a.py': ['return 1'] }
+            }
+          };
+        }
       };
     }
     return originalLoad.call(this, name, parent, ...rest);
@@ -214,6 +234,28 @@ async function run() {
 
   const approvedList = await apiRouter.dispatch({ method: 'GET', url: '/patterns?status=approved', headers: authHeaders });
   assert.equal(JSON.parse(approvedList.text).length, 1);
+
+  // 1b. Live diff preview endpoint validation and response
+  const unauthPreview = await apiRouter.dispatch({ method: 'POST', url: '/admin/review-preview', body: { diff: 'x' } });
+  assert.equal(unauthPreview.status, 403);
+
+  const badDiffPreview = await apiRouter.dispatch({ method: 'POST', url: '/admin/review-preview', headers: authHeaders, body: { diff: '   ' } });
+  assert.equal(badDiffPreview.status, 400);
+
+  const badLangPreview = await apiRouter.dispatch({ method: 'POST', url: '/admin/review-preview', headers: authHeaders, body: { diff: '--- a/x.js\n+++ b/x.js', language: 'Klingon' } });
+  assert.equal(badLangPreview.status, 400);
+
+  const goodPreview = await apiRouter.dispatch({
+    method: 'POST',
+    url: '/admin/review-preview',
+    headers: authHeaders,
+    body: { diff: '--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-return 1\n+return 2', repoName: 'owner/repo', language: 'Assamese', tone: 'Typical Boss', customPattern: 'use guard' }
+  });
+  assert.equal(goodPreview.status, 200);
+  const previewJson = JSON.parse(goodPreview.text);
+  assert.equal(previewJson.diagnostics.verdictType, 'clean');
+  assert.equal(previewJson.loadedPatterns.length, 2);
+  assert.ok(previewJson.review.includes('Assamese/Typical Boss'));
 
   // 2. Webhook signature + replay + concurrency guard
   process.env.GITHUB_WEBHOOK_SECRET = 'webhook-test-secret';

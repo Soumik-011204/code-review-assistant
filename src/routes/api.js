@@ -5,6 +5,8 @@ const router = express.Router();
 const Pattern = require('../models/Pattern');
 const Review = require('../models/Review');
 const Settings = require('../models/Settings');
+const { getPatterns } = require('../patterns');
+const { reviewCodeDetailed } = require('../ai');
 
 function hasValidAdminToken(req) {
   const expected = process.env.CRA_ADMIN_TOKEN;
@@ -45,6 +47,59 @@ router.put('/admin/pattern/:id', async (req, res) => {
     const result = await Pattern.updateOne({ _id: req.params.id, repoName }, { $set: { status } });
     res.sendStatus(result.matchedCount ? 204 : 404);
   } catch { res.sendStatus(503); }
+});
+
+// POST /api/admin/review-preview - Interactive local review + verification diagnostics (no GitHub/DB writes)
+router.post('/admin/review-preview', async (req, res) => {
+  const { diff, repoName, language = 'English', tone = 'Professional', useApprovedPatterns = true, customPattern = '' } = req.body || {};
+  const validLanguages = Settings.schema.path('language').enumValues;
+  const validTones = Settings.schema.path('tone').enumValues;
+  if (typeof diff !== 'string' || !diff.trim() || diff.length > 50000 ||
+      !validLanguages.includes(language) || !validTones.includes(tone)) {
+    return res.status(400).json({ error: 'Invalid diff, language, or tone.' });
+  }
+  if (repoName !== undefined && repoName !== '' && (typeof repoName !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repoName))) {
+    return res.status(400).json({ error: 'Invalid repository name format (expected owner/repo).' });
+  }
+
+  try {
+    let knownPatterns = [];
+    if (useApprovedPatterns && repoName && isDbConnected()) {
+      knownPatterns = await getPatterns(repoName, diff);
+    }
+    if (typeof customPattern === 'string' && customPattern.trim()) {
+      knownPatterns = [...knownPatterns, { pattern: customPattern.trim().slice(0, 120), category: 'custom' }];
+    }
+
+    const started = Date.now();
+    const { review, diagnostics } = await reviewCodeDetailed(diff, knownPatterns, { language, tone });
+    const elapsedMs = Date.now() - started;
+
+    res.json({
+      review,
+      elapsedMs,
+      loadedPatterns: knownPatterns.map(p => ({ pattern: p.pattern, category: p.category || 'general' })),
+      diagnostics: {
+        model: diagnostics.model,
+        language: diagnostics.language,
+        tone: diagnostics.tone,
+        verdictType: diagnostics.verdictType,
+        candidateFindings: diagnostics.candidateStage.parsed?.findings ?? [],
+        verifierFindings: diagnostics.verifierStage.parsed?.findings ?? [],
+        findingDecisions: diagnostics.findingDecisions,
+        parsedDiffFiles: diagnostics.parsedDiffFiles
+      }
+    });
+  } catch (err) {
+    res.status(503).json({
+      error: err.message,
+      diagnostics: err.diagnostics ? {
+        verdictType: err.diagnostics.verdictType,
+        candidateStageError: err.diagnostics.candidateStage?.error,
+        verifierStageError: err.diagnostics.verifierStage?.error
+      } : null
+    });
+  }
 });
 
 function isDbConnected() {
