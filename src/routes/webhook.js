@@ -95,7 +95,9 @@ router.post('/', async (req, res) => {
     console.log(`[CRA] Loaded ${knownPatterns.length} known patterns for ${repoName}`);
 
     // 3. Request AI review from local model
-    const settings = await Settings.findOne({ repoName }).lean();
+    const settings = (!Settings.db || Settings.db.readyState === 1)
+      ? await Settings.findOne({ repoName }).lean().catch(() => null)
+      : null;
     const reviewText = await reviewCode(diff, knownPatterns, settings || {});
 
     // 4. Post review comment to GitHub PR
@@ -103,11 +105,13 @@ router.post('/', async (req, res) => {
     await postComment(owner, repo, prNumber, commentBody);
 
     // 5. Save the review to MongoDB
-    await Review.create({
-      repoName,
-      prNumber,
-      reviewText,
-    });
+    if (!Review.db || Review.db.readyState === 1) {
+      await Review.create({
+        repoName,
+        prNumber,
+        reviewText,
+      });
+    }
 
     // 6. Extract and persist new or repeated patterns
     await saveExtractedPatterns(repoName, reviewText);

@@ -9,11 +9,11 @@ async function connectDB() {
   }
 
   try {
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
     console.log('[OK] MongoDB connected');
   } catch (err) {
     console.error('[X] MongoDB connection failed:', err.message);
-    process.exit(1);
+    console.warn('[!] Continuing in degraded mode without MongoDB persistence (dashboard preview and live AI reviews remain active).');
   }
 }
 

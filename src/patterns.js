@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Pattern = require('./models/Pattern');
 
 // Keyword-based pattern extraction for the MVP.
@@ -25,6 +26,7 @@ function extractPatterns(reviewText) {
 }
 
 async function saveExtractedPatterns(repoName, reviewText) {
+  if (Pattern.db && mongoose.connection.readyState !== 1) return;
   const patterns = extractPatterns(reviewText);
   for (const p of patterns) {
     try {
@@ -44,6 +46,7 @@ async function saveExtractedPatterns(repoName, reviewText) {
 
 async function getPatterns(repoName, diff = '') {
   try {
+    if (Pattern.db && mongoose.connection.readyState !== 1) return [];
     const candidates = await Pattern.find({ repoName, status: 'approved' }).sort({ frequency: -1 }).limit(40).lean();
     if (!diff || !process.env.CRA_EMBED_MODEL || candidates.length < 2) return candidates.slice(0, 10);
     try {
