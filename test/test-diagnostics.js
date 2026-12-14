@@ -123,6 +123,46 @@ async function run() {
     assert.equal(retried.diagnostics.verdictType, 'clean');
     assert.equal(callCount, 3);
 
+    // 9. Real Git metadata (new file mode, index, deleted +++ /dev/null, no-newline)
+    const realGitDiff = [
+      'diff --git a/average.py b/average.py',
+      'new file mode 100644',
+      'index 0000000..f7a5a8d',
+      '--- /dev/null',
+      '+++ b/average.py',
+      '@@ -0,0 +1,2 @@',
+      '+def average(values):',
+      '+    return sum(values) / len(values)',
+      '\\ No newline at end of file',
+      'diff --git a/old.py b/old.py',
+      'deleted file mode 100644',
+      'index 811d6d6..0000000',
+      '--- a/old.py',
+      '+++ /dev/null',
+      '@@ -1,1 +0,0 @@',
+      '-def old(): return 1'
+    ].join('\n');
+    mockOllamaSequence([
+      JSON.stringify({ categories: [], findings: [] }),
+      JSON.stringify({
+        findings: [{
+          file: 'average.py',
+          evidence: 'diff --git a/average.py b/average.py\nnew file mode 100644\nindex 0000000..f7a5a8d\n--- /dev/null\n+++ b/average.py\n@@ -0,0 +1,2 @@\ndef average(values):\nreturn sum(values) / len(values)\n\\ No newline at end of file',
+          input: '[]',
+          before_output: 'None',
+          after_output: 'ZeroDivisionError',
+          behavior_changed: true,
+          severity: 'high',
+          issue: 'Empty list causes ZeroDivisionError.',
+          fix: 'Guard with if not values: return 0'
+        }]
+      })
+    ]);
+    const gitMetaResult = await reviewCodeDetailed(realGitDiff);
+    assert.equal(gitMetaResult.diagnostics.verdictType, 'issues');
+    assert.ok('old.py' in gitMetaResult.diagnostics.parsedDiffFiles);
+    assert.ok(!('/dev/null' in gitMetaResult.diagnostics.parsedDiffFiles));
+
     console.log('PASS: all diagnostic classification, evidence, and clean-vs-incomplete tests passed.');
   } finally {
     global.fetch = originalFetch;

@@ -60,10 +60,19 @@ Tested live across `Hindi` (`Professional`), `Bengali` (`Friendly`), `Assamese` 
 
 ## 4. QLoRA Fine-Tuning Execution (Google Colab Tesla T4 GPU)
 
+### Run A: Initial 18-Row Curated Baseline (`qwen3b-lora-ac4a6980d25bedc2`)
 - **Dataset**: `training/reviews.jsonl` (`18` curated MIT examples across `6` distinct repositories: `12` train, `3` validation, `3` test; validated with `training/validate-dataset.js` for `0` schema errors and `0` evaluation fixture leakage).
 - **Training configuration**: `Qwen/Qwen2.5-Coder-3B-Instruct`, 4-bit NF4 quantization (`bitsandbytes>=0.48.0`), LoRA (`r=8`, `lora_alpha=16`, `q_proj`/`v_proj`), `3` epochs (`9` optimizer steps), `lr=2e-4`, `gradient_accumulation_steps=4`.
 - **Measured loss (Tesla T4, Python 3)**:
   - **Base model test loss (`base_loss`)**: `1.5317` (`6.06s` eval)
   - **Validation loss (`eval_loss`)**: `1.1447` (`1.55s` eval)
   - **Fine-tuned model test loss (`tuned_loss`)**: `1.2006` (`1.54s` eval) — **21.6% reduction** (`-0.3312`) over the untuned base model on the held-out test repository split.
-- **Artifact output**: Trained LoRA adapter (`adapter_model.safetensors`, `adapter_config.json`, tokenizer files) and `metrics.json` saved locally in `training/artifacts/qwen3b-lora-ac4a6980d25bedc2/`. GGUF export/quantization (`Q4_K_M`) and downstream Ollama benchmark comparison (`CRA_MODEL=cra-qwen3b-lora`) remain optional follow-up steps (and real production tuning should expand `reviews.jsonl` with human-reviewed repository PRs).
+
+### Run B: Scaled 1,500-PR / 479-Row Curated GitHub Run (`qwen3b-lora-4459e61f43fc1bd7`)
+- **Collection & Dataset**: `training/collect-github-prs.js` collected `1,500` merged permissive-licensed Python/JS Pull Requests across 13 open-source repositories; `training/build-training-dataset.js` built `training/reviews_1500.jsonl` (`479` validated rows across `19` repos: `213` inline-reviewed issues + `266` balanced clean PRs, `0` errors / `0` eval leakage). Disjoint Colab splits: `train=406` (after 2048-token filter), `validation=26` (`pallets/flask`), `test=41` (`psf/requests`).
+- **Training configuration**: `Qwen/Qwen2.5-Coder-3B-Instruct`, 4-bit NF4, LoRA (`r=8`, `lora_alpha=16`, `q_proj`/`v_proj`), `1` epoch (`102` global steps, `total_flos=5.05e15`), `lr=2e-4`, `gradient_accumulation_steps=4`.
+- **Measured loss (Tesla T4, Python 3)**:
+  - **Base model test loss (`base_loss`)**: `1.4782` (held-out `psf/requests`, 41 PRs)
+  - **Validation loss (`eval_loss`)**: `0.2588` (held-out `pallets/flask`, 26 PRs)
+  - **Fine-tuned model test loss (`tuned_loss`)**: **`0.4867`** (**-67.1% / -0.9915 loss reduction** on held-out `psf/requests`).
+- **Artifact output**: Both LoRA adapters (`qwen3b-lora-ac4a6980d25bedc2/` and `qwen3b-lora-4459e61f43fc1bd7/`) and their `metrics.json` files are archived locally. GGUF export/quantization (`Q4_K_M`) and downstream Ollama F1 benchmark comparison (`CRA_MODEL=cra-qwen3b-lora`) remain optional follow-up steps.

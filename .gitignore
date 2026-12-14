@@ -10,6 +10,9 @@ cra-batch-*/
 cra-eval-*/
 *.log
 
+# Raw GitHub PR scrape dumps
+training/raw_candidates*.jsonl
+
 # Model Binary Weights
 *.safetensors
 *.gguf

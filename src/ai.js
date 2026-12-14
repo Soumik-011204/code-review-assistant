@@ -84,31 +84,50 @@ function parseDiffFileLines(diff) {
   const files = new Map();
   const fileHeaders = new Map();
   let file;
+  let lastAFile;
+  let metaHeaders = [];
   let inHunk = false;
+
+  const attachHeader = (targetFile, headerLine) => {
+    if (!targetFile) return;
+    if (!fileHeaders.has(targetFile)) fileHeaders.set(targetFile, new Set());
+    fileHeaders.get(targetFile).add(headerLine);
+  };
+
   for (const line of diff.split(/\r?\n/)) {
-    if (line.startsWith('diff --git ') || line.startsWith('--- ')) {
+    const trimmed = line.trim();
+    if (line.startsWith('diff --git ')) {
       inHunk = false;
       file = undefined;
-    }
-    if (line.startsWith('diff --git ')) {
+      lastAFile = undefined;
+      metaHeaders = [trimmed];
       const parts = line.slice(11).split(' ');
       const bPart = parts[1]?.replace(/^b\//, '');
-      if (bPart) {
-        if (!fileHeaders.has(bPart)) fileHeaders.set(bPart, new Set());
-        fileHeaders.get(bPart).add(line.trim());
-      }
+      if (bPart && bPart !== '/dev/null') attachHeader(bPart, trimmed);
+    } else if (/^(?:new file mode |deleted file mode |old mode |new mode |index |rename from |rename to |similarity index |copy from |copy to )/.test(line)) {
+      if (!inHunk) metaHeaders.push(trimmed);
+      else if (file) attachHeader(file, trimmed);
     } else if (line.startsWith('--- ')) {
-      const aFile = line.slice(4).split('\t')[0].replace(/^a\//, '');
-      if (!fileHeaders.has(aFile)) fileHeaders.set(aFile, new Set());
-      fileHeaders.get(aFile).add(line.trim());
+      inHunk = false;
+      file = undefined;
+      const rawA = line.slice(4).split('\t')[0].trim();
+      lastAFile = rawA === '/dev/null' ? undefined : rawA.replace(/^a\//, '');
+      metaHeaders.push(trimmed);
+      if (lastAFile) attachHeader(lastAFile, trimmed);
     } else if (line.startsWith('+++ ')) {
-      file = line.slice(4).split('\t')[0].replace(/^b\//, '');
-      if (!files.has(file)) files.set(file, new Set());
-      if (!fileHeaders.has(file)) fileHeaders.set(file, new Set());
-      fileHeaders.get(file).add(line.trim());
+      const rawB = line.slice(4).split('\t')[0].trim();
+      file = rawB === '/dev/null' ? lastAFile : rawB.replace(/^b\//, '');
+      if (file) {
+        if (!files.has(file)) files.set(file, new Set());
+        for (const h of metaHeaders) attachHeader(file, h);
+        attachHeader(file, trimmed);
+      }
+      metaHeaders = [];
     } else if (line.startsWith('@@ ')) {
       inHunk = true;
-      if (file) fileHeaders.get(file).add(line.trim());
+      if (file) attachHeader(file, trimmed);
+    } else if (line.startsWith('\\ No newline at end of file')) {
+      if (file) attachHeader(file, trimmed);
     } else if (file && inHunk && /^[ +\-]/.test(line)) {
       files.get(file).add(line.slice(1).trim());
     }
@@ -119,6 +138,8 @@ function parseDiffFileLines(diff) {
 function isScaffoldLine(line, headerLines) {
   if (line === 'BEFORE (base revision)' || line === 'AFTER (proposed revision)') return true;
   if (/^(?:BEFORE|AFTER):?$/i.test(line)) return true;
+  if (line === '\\ No newline at end of file') return true;
+  if (/^(?:diff --git |index [0-9a-f]+\.\.|new file mode |deleted file mode |old mode |new mode |rename (?:from|to) |similarity index |--- |\+\+\+ |@@ )/.test(line)) return true;
   return Boolean(headerLines && headerLines.has(line));
 }
 
